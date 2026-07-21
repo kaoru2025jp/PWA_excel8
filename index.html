@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2資産流動性・均衡分析システム</title>
+<style>
+ :root{
+  --bg: linear-gradient(135deg,#edf4ff,#dfeeff);
+  --card: #ffffff; --text: #222; --muted: #555; --primary: #0d4a7a;
+  --primary-hover: #08304f; --border: #ddd; --accent-bg: #f8fbff;
+  --explain-bg: #f0f7ff; --explain-border: #0d4a7a;
+ }
+ [data-theme="dark"]{
+  --bg: linear-gradient(135deg,#0f172a,#1e293b);
+  --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --primary: #3b82f6;
+  --primary-hover: #2563eb; --border: #334155; --accent-bg: #0f172a;
+  --explain-bg: #1e293b; --explain-border: #3b82f6;
+ }
+ *{ margin:0; padding:0; box-sizing:border-box; font-family:"Yu Gothic","Meiryo",sans-serif; }
+ body{ background:var(--bg); color:var(--text); padding:30px; }
+ .container{ max-width:950px; margin:auto; background:var(--card); border-radius:15px; padding:30px; box-shadow:0 10px 25px rgba(0,0,0,.25); }
+ .header{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+ h1{ text-align:center; color:var(--primary); flex:1; }
+ .theme-toggle{ padding:8px 14px; font-size:14px; background:var(--primary); color:white; border:none; border-radius:8px; cursor:pointer; }
+ .theme-toggle:hover{ background:var(--primary-hover); }
+ .subtitle{ text-align:center; margin-bottom:20px; color:var(--muted); }
+ table{ width:100%; margin-bottom:20px; }
+ td{ padding:10px; }
+ input{ width:100%; padding:12px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:16px; }
+ button{ width:100%; padding:15px; font-size:18px; background:var(--primary); color:white; border:none; border-radius:8px; cursor:pointer; }
+ button:hover{ background:var(--primary-hover); }
+ #output{ margin-top:20px; background:var(--accent-bg); border-left:6px solid var(--primary); padding:20px; border-radius:8px; line-height:2; }
+ .result{ display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border); }
+ canvas{ width:100%; height:400px; background:var(--card); border:1px solid var(--border); border-radius:10px; margin-top:20px; }
+ .explain{ margin-top:30px; padding:20px; background:var(--explain-bg); border-radius:10px; border-left:6px solid var(--explain-border); line-height:2; }
+ .explain h2{ margin-bottom:15px; color:var(--primary); }
+ footer{ margin-top:25px; text-align:center; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>2資産流動性・均衡分析システム</h1>
+    <button class="theme-toggle" onclick="toggleTheme()">表示切替</button>
+  </div>
+  <p class="subtitle">
+    拠出金額P・基準価格g・資産A配賦係数T1・資産B配賦係数T2を入力し「分析実行」を押してください
+  </p>
+  
+  <table>
+    <tr><td>P</td><td><input type="number" id="P" step="any" placeholder="拠出金額: Capital Injection"></td></tr>
+    <tr><td>g</td><td><input type="number" id="g" step="any" placeholder="基準価格: Benchmark Price"></td></tr>
+    <tr><td>T1</td><td><input type="number" id="T1" step="any" placeholder="資産A配賦係数"></td></tr>
+    <tr><td>T2</td><td><input type="number" id="T2" step="any" placeholder="資産B配賦係数"></td></tr>
+  </table>
+  
+  <button onclick="calculate()">分析実行・均衡曲線表示</button>
+  
+  <div id="output">分析結果がここへ表示されます。</div>
+  <canvas id="graph"></canvas>
+  
+  <div class="explain">
+    <h2>金融工学モデル解説：流動性・均衡分析</h2>
+    <p>
+      1. 残余流動性の単位配賦<br>
+      <b>surplus = P - g</b> を各資産の配賦係数で除します。<br>
+      <b>allocA = surplus / T1</b> ← 資産Aへの単位流動性供給<br>
+      <b>allocB = surplus / T2</b> ← 資産Bへの単位流動性供給<br>
+      配賦係数が大きいほど単位当たり配分は小さくなり、リスク分散を表します。<br><br>
+
+      2. 配賦調整済み基準価格<br>
+      <b>g1 = g * (1 + log(T1/T2))</b><br>
+      <b>g2 = g * (1 + log(T2/T1))</b><br><br>
+
+      3. 線形需給モデルによる価格形成<br>
+      <b>y1 = -(g1/g2) * x + g1</b> ← 資産A: 需要関数<br>
+      <b>y2 =  (g2/g1) * x + g2</b> ← 資産B: 供給関数<br>
+      オプション行使を伴う流動性注入シナリオを想定し、損益分岐を可視化します。<br><br>
+
+      4. 市場均衡点<br>
+      2直線の交点 <b>x* : 均衡価格</b>、<b>y* : 均衡数量</b> が市場の清算水準です。
+    </p>
+  </div>
+  <footer>
+    2資産流動性・均衡分析システム Version 2.0 - FSA Compliance Edition
+  </footer>
+</div>
+<script>
+// テーマ切替
+function toggleTheme(){
+  const html = document.documentElement;
+  const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  html.setAttribute("data-theme", next);
+  localStorage.setItem("fe-theme", next);
+}
+(function(){
+  const saved = localStorage.getItem("fe-theme");
+  if(saved){ document.documentElement.setAttribute("data-theme", saved); }
+  else if(window.matchMedia('(prefers-color-scheme: dark)').matches){
+    document.documentElement.setAttribute("data-theme", "dark");
+  }
+})();
+
+function calculate(){
+  const P = parseFloat(document.getElementById("P").value);
+  const g = parseFloat(document.getElementById("g").value);
+  const T1 = parseFloat(document.getElementById("T1").value);
+  const T2 = parseFloat(document.getElementById("T2").value);
+  
+  if([P,g,T1,T2].some(isNaN)){ alert("有効な数値を入力してください。"); return; }
+  if(T1 <= 0 || T2 <= 0 || g <= 0){ alert("T1, T2, gは0より大きい値を入力してください。"); return; }
+  
+  // 1. 残余流動性の単位配賦
+  const surplus = P - g;
+  const allocA = surplus / T1;
+  const allocB = surplus / T2;
+  
+  // 2. 調整済み基準価格
+  const x1 = Math.log(T1 / T2);
+  const x2 = Math.log(T2 / T1);
+  const g1 = g * (1 + x1);
+  const g2 = g * (1 + x2);
+  
+  // 3. 需給曲線
+  const a1 = -(g1 / g2);
+  const b1 = g1;
+  const a2 =  (g2 / g1);
+  const b2 = g2;
+  
+  // 4. 均衡点
+  const equilibriumX = (b2 - b1) / (a1 - a2);
+  const equilibriumY = a1 * equilibriumX + b1;
+  
+  document.getElementById("output").innerHTML = `
+    <h2>分析結果</h2>
+    <div class="result"><span>残余流動性 Surplus</span><b>${surplus.toFixed(2)}</b></div>
+    <div class="result"><span>資産A 配賦額 = surplus / T1</span><b>${allocA.toFixed(2)}</b></div>
+    <div class="result"><span>資産B 配賦額 = surplus / T2</span><b>${allocB.toFixed(2)}</b></div>
+    <div class="result"><span>g1 調整基準価格A</span><b>${g1.toFixed(2)}</b></div>
+    <div class="result"><span>g2 調整基準価格B</span><b>${g2.toFixed(2)}</b></div>
+    <div class="result"><span>需要関数 y1</span><b>y = ${a1.toFixed(4)}x + ${b1.toFixed(2)}</b></div>
+    <div class="result"><span>供給関数 y2</span><b>y = ${a2.toFixed(4)}x + ${b2.toFixed(2)}</b></div>
+    <div class="result"><span>均衡価格 x*</span><b>${equilibriumX.toFixed(2)}</b></div>
+    <div class="result"><span>均衡数量 y*</span><b>${equilibriumY.toFixed(2)}</b></div>
+  `;
+  
+  drawGraph(a1, b1, a2, b2, equilibriumX, equilibriumY);
+}
+
+function drawGraph(a1, b1, a2, b2, ex, ey){
+  const canvas = document.getElementById("graph");
+  const ctx = canvas.getContext("2d");
+  canvas.width = canvas.clientWidth;
+  canvas.height = 400;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  
+  const margin = 200;
+  const xMin = ex - margin, xMax = ex + margin;
+  const yMin = ey - margin, yMax = ey + margin;
+  
+  const toX = x => (x - xMin) / (xMax - xMin) * canvas.width;
+  const toY = y => canvas.height - (y - yMin) / (yMax - yMin) * canvas.height;
+  
+  ctx.strokeStyle = "#888"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(toX(0), 0); ctx.lineTo(toX(0), canvas.height);
+  ctx.moveTo(0, toY(0)); ctx.lineTo(canvas.width, toY(0));
+  ctx.stroke();
+  
+  ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(toX(xMin), toY(a1*xMin + b1));
+  ctx.lineTo(toX(xMax), toY(a1*xMax + b1));
+  ctx.stroke();
+  
+  ctx.strokeStyle = "#ef4444";
+  ctx.beginPath();
+  ctx.moveTo(toX(xMin), toY(a2*xMin + b2));
+  ctx.lineTo(toX(xMax), toY(a2*xMax + b2));
+  ctx.stroke();
+  
+  ctx.fillStyle = "#22c55e";
+  ctx.beginPath();
+  ctx.arc(toX(ex), toY(ey), 7, 0, Math.PI*2);
+  ctx.fill();
+  
+  ctx.fillStyle = getComputedStyle(document.body).color;
+  ctx.font = "14px sans-serif";
+  ctx.fillText(`均衡点(${ex.toFixed(1)}, ${ey.toFixed(1)})`, toX(ex)+10, toY(ey)-10);
+  
+  ctx.fillStyle = "#3b82f6"; ctx.fillText("y1: 資産A 需要関数", 20, 30);
+  ctx.fillStyle = "#ef4444"; ctx.fillText("y2: 資産B 供給関数", 20, 50);
+}
+</script>
+</body>
+</html>
